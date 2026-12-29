@@ -1,0 +1,13 @@
+{
+  "name": "circuit-sim-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build:wasm": "cargo build --manifest-path packages/solver-wasm/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p apps/web/public/wasm && cp target/wasm32-unknown-unknown/release/solver_wasm.wasm apps/web/public/wasm/solver_wasm.wasm",
+    "test:rust": "cargo test --manifest-path packages/solver-wasm/Cargo.toml",
+    "dev": "pnpm --filter @circuit-sim/web dev",
+    "dev:compiler": "pnpm --filter @circuit-sim/compiler-api dev",
+    "build": "pnpm run build:wasm && pnpm --filter @circuit-sim/web build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

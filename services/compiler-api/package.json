@@ -1,0 +1,12 @@
+{
+  "name": "@circuit-sim/compiler-api",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts"
+  },
+  "dependencies": {
+    "@circuit-sim/mcu-runtime": "workspace:*"
+  }
+}

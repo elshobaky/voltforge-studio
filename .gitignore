@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Rust build artifacts
+target/
+
+# Frontend build outputs
+apps/web/dist/
+cloud-run-dist/public/
+
+# Env & local secrets
+.env
+.env.*
+*.log
+.DS_Store

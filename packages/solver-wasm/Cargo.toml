@@ -1,0 +1,10 @@
+[package]
+name = "solver-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "solver_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
