@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Cable, MousePointer2 } from "lucide-react";
 import {
   COMPONENT_MANIFESTS,
   GRID_PX,
@@ -12,6 +13,7 @@ import {
   findBreadboardHoleAt,
   getBreadboardHoleById,
   resolvePinWorldPosition,
+  rotateGridOffset,
   type CircuitProject,
   type EndpointRef,
   type ExtractedNetlist,
@@ -20,14 +22,26 @@ import {
   type WireInstance,
 } from "@circuit-sim/core-schema";
 
+export type InteractionMode = "select" | "wire";
+
 interface CanvasWorkspaceProps {
   project: CircuitProject;
   netlist: ExtractedNetlist;
   snapshot: SimulationSnapshot | null;
   selectedId: string | null;
+  selectedWireId: string | null;
+  interactionMode: InteractionMode;
+  onChangeMode: (mode: InteractionMode) => void;
   onSelect: (id: string | null) => void;
+  onSelectWire: (wireId: string | null) => void;
   onMoveComponent: (compId: string, x: number, y: number) => void;
-  onAddWire: (from: EndpointRef, to: EndpointRef, color: string, routing: "orthogonal_90" | "curved", cornerFlipped: boolean) => void;
+  onAddWire: (
+    from: EndpointRef,
+    to: EndpointRef,
+    color: string,
+    routing: "orthogonal_90" | "curved",
+    cornerFlipped: boolean
+  ) => void;
   onDropNewComponent: (typeId: string, subtypeId: string | undefined, gridX: number, gridY: number) => void;
   onToggleControl: (compId: string) => void;
   showValues: boolean;
@@ -36,6 +50,7 @@ interface CanvasWorkspaceProps {
   wireRouting: "orthogonal_90" | "curved";
   darkTheme: boolean;
   locale: Locale;
+  overlaySlot?: React.ReactNode;
 }
 
 function getEndpointWorldPx(
@@ -66,12 +81,32 @@ function getEndpointWorldPx(
   }
 }
 
+function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
 export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   project,
   netlist,
   snapshot,
   selectedId,
+  selectedWireId,
+  interactionMode,
+  onChangeMode,
   onSelect,
+  onSelectWire,
   onMoveComponent,
   onAddWire,
   onDropNewComponent,
@@ -82,6 +117,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   wireRouting,
   darkTheme,
   locale,
+  overlaySlot,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [zoom, setZoom] = useState(1.0);
@@ -103,11 +139,28 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
 
   const dragRef = useRef<
     | { mode: "pan"; startClientX: number; startClientY: number; origPanX: number; origPanY: number }
-    | { mode: "comp"; compId: string; startGridX: number; startGridY: number; origX: number; origY: number }
+    | {
+        mode: "comp";
+        compId: string;
+        startClientX: number;
+        startClientY: number;
+        startGridX: number;
+        startGridY: number;
+        origX: number;
+        origY: number;
+        moved: boolean;
+      }
     | null
   >(null);
 
   const animOffsetRef = useRef(0);
+
+  // Cancel any active wire draft when switching back to Select mode
+  useEffect(() => {
+    if (interactionMode === "select" && wireDraft) {
+      setWireDraft(null);
+    }
+  }, [interactionMode, wireDraft]);
 
   const screenToWorldPx = useCallback(
     (clientX: number, clientY: number): [number, number] => {
@@ -178,7 +231,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
-  // 60 FPS Canvas Render Loop (handles animated electron flow + live telemetry smoothly)
+  // 60 FPS Canvas Render Loop
   useEffect(() => {
     let rafId = 0;
 
@@ -198,14 +251,13 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
           ctx.save();
           ctx.scale(dpr, dpr);
 
-          // Clean tactile workbench surface (no noisy grid wallpaper)
           ctx.fillStyle = darkTheme ? "#0d131f" : "#eef2f6";
           ctx.fillRect(0, 0, rect.width, rect.height);
 
           ctx.translate(pan.x, pan.y);
           ctx.scale(zoom, zoom);
 
-          // 1. Draw breadboards first (bottom layer)
+          // 1. Breadboards
           const allComps = Object.values(project.components);
           for (const comp of allComps) {
             const m = COMPONENT_MANIFESTS[comp.typeId];
@@ -225,7 +277,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             });
           }
 
-          // 2. Draw wires with live voltage heatmap coloring & animated current dots
+          // 2. Wires
           if (snapshot?.running) {
             animOffsetRef.current = (animOffsetRef.current + 0.65) % 24;
           }
@@ -238,12 +290,12 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
               netlist,
               snapshot,
               showHeatmap,
-              wire.id === selectedId,
+              wire.id === selectedWireId,
               animOffsetRef.current
             );
           }
 
-          // 3. Draw active components on top
+          // 3. Active components
           for (const comp of allComps) {
             const m = COMPONENT_MANIFESTS[comp.typeId];
             if (!m || m.simulationKind === "breadboard") continue;
@@ -263,7 +315,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             });
           }
 
-          // 4. Draw in-progress wire draft
+          // 4. In-progress wire draft
           if (wireDraft) {
             ctx.save();
             ctx.strokeStyle = wireColor;
@@ -283,10 +335,14 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
               ctx.lineTo(x2, y2);
             }
             ctx.stroke();
+            ctx.fillStyle = wireColor;
+            ctx.beginPath();
+            ctx.arc(x1, y1, 5, 0, Math.PI * 2);
+            ctx.fill();
             ctx.restore();
           }
 
-          // 5. Breadboard hover hole tooltip (e.g. "A17 • 5.00V")
+          // 5. Breadboard hole hover tooltip
           if (hoveredStrip) {
             const hx = hoveredStrip.wx * GRID_PX;
             const hy = hoveredStrip.wy * GRID_PX - 18;
@@ -323,6 +379,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     netlist,
     snapshot,
     selectedId,
+    selectedWireId,
     pan,
     zoom,
     showValues,
@@ -334,8 +391,11 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     darkTheme,
   ]);
 
-  const hitTestEndpoint = (worldX: number, worldY: number): { ep: EndpointRef; px: [number, number] } | null => {
-    const pinHit = hitTestPinAt(worldX, worldY, project.components, COMPONENT_MANIFESTS, 0.55);
+  const hitTestEndpoint = (
+    worldX: number,
+    worldY: number
+  ): { ep: EndpointRef; px: [number, number] } | null => {
+    const pinHit = hitTestPinAt(worldX, worldY, project.components, COMPONENT_MANIFESTS, 0.72);
     if (pinHit) {
       return {
         ep: { kind: "component_pin", componentId: pinHit.componentId, pinId: pinHit.pinId },
@@ -344,28 +404,67 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     }
     for (const c of Object.values(project.components)) {
       if (COMPONENT_MANIFESTS[c.typeId]?.simulationKind !== "breadboard") continue;
-      const hole = findBreadboardHoleAt(c.views.breadboard.x, c.views.breadboard.y, worldX, worldY, 0.45);
+      const hole = findBreadboardHoleAt(c.views.breadboard.x, c.views.breadboard.y, worldX, worldY, 0.6);
       if (hole) {
         return {
           ep: { kind: "breadboard_hole", boardId: c.id, holeId: hole.holeId },
-          px: [(c.views.breadboard.x + hole.localX) * GRID_PX, (c.views.breadboard.y + hole.localY) * GRID_PX],
+          px: [
+            (c.views.breadboard.x + hole.localX) * GRID_PX,
+            (c.views.breadboard.y + hole.localY) * GRID_PX,
+          ],
         };
       }
     }
     return null;
   };
 
+  /** Rotation-aware & touch-generous component hit-test */
   const hitTestComponent = (worldX: number, worldY: number): string | null => {
     const comps = Object.values(project.components).reverse();
     for (const c of comps) {
       const m = COMPONENT_MANIFESTS[c.typeId];
       if (!m || m.simulationKind === "breadboard") continue;
-      const cx = c.views.breadboard.x;
-      const cy = c.views.breadboard.y;
-      const w = Math.max(m.widthUnits, 2);
-      const h = Math.max(m.heightUnits, 1.8);
-      if (worldX >= cx - 0.8 && worldX <= cx + w + 0.8 && worldY >= cy - 1.5 && worldY <= cy + h + 0.8) {
+      const { x: cx, y: cy, rotation } = c.views.breadboard;
+
+      // Compute rotated bounding box from component corners and pins
+      const pts: Array<[number, number]> = [
+        [0, -1.1],
+        [m.widthUnits, -1.1],
+        [0, Math.max(m.heightUnits, 1.2)],
+        [m.widthUnits, Math.max(m.heightUnits, 1.2)],
+        ...m.pins.map((p) => p.gridOffset),
+      ];
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const pt of pts) {
+        const [rx, ry] = rotateGridOffset(pt, rotation);
+        minX = Math.min(minX, cx + rx);
+        minY = Math.min(minY, cy + ry);
+        maxX = Math.max(maxX, cx + rx);
+        maxY = Math.max(maxY, cy + ry);
+      }
+      const pad = 0.85; // generous touch target
+      if (worldX >= minX - pad && worldX <= maxX + pad && worldY >= minY - pad && worldY <= maxY + pad) {
         return c.id;
+      }
+    }
+    return null;
+  };
+
+  const hitTestWire = (worldXPx: number, worldYPx: number): string | null => {
+    const threshold = 11 / Math.max(0.5, zoom);
+    for (const wire of Object.values(project.wires).reverse()) {
+      const p1 = getEndpointWorldPx(wire.from, project);
+      const p2 = getEndpointWorldPx(wire.to, project);
+      if (!p1 || !p2) continue;
+      if (wire.routingStyle === "curved") {
+        const d = distToSegment(worldXPx, worldYPx, p1[0], p1[1], p2[0], p2[1]);
+        if (d <= threshold * 1.4) return wire.id;
+      } else {
+        const mx = wire.cornerFlipped ? p1[0] : p2[0];
+        const my = wire.cornerFlipped ? p2[1] : p1[1];
+        const d1 = distToSegment(worldXPx, worldYPx, p1[0], p1[1], mx, my);
+        const d2 = distToSegment(worldXPx, worldYPx, mx, my, p2[0], p2[1]);
+        if (Math.min(d1, d2) <= threshold) return wire.id;
       }
     }
     return null;
@@ -380,33 +479,44 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     const wx = wxPx / GRID_PX;
     const wy = wyPx / GRID_PX;
 
-    // 1. Check pin/hole click for wiring
-    const epHit = hitTestEndpoint(wx, wy);
-    if (epHit && e.button === 0) {
-      if (wireDraft) {
-        onAddWire(wireDraft.from, epHit.ep, wireColor, wireRouting, wireDraft.cornerFlipped);
-        setWireDraft(null);
-      } else {
-        setWireDraft({
-          from: epHit.ep,
-          fromPx: epHit.px,
-          curPx: [wxPx, wyPx],
-          cornerFlipped: false,
-        });
+    // MODE 1: WIRE MODE — intentionally draw wires between pins & breadboard holes
+    if (interactionMode === "wire") {
+      const epHit = hitTestEndpoint(wx, wy);
+      if (epHit && e.button === 0) {
+        if (wireDraft) {
+          onAddWire(wireDraft.from, epHit.ep, wireColor, wireRouting, wireDraft.cornerFlipped);
+          setWireDraft(null);
+        } else {
+          setWireDraft({
+            from: epHit.ep,
+            fromPx: epHit.px,
+            curPx: [wxPx, wyPx],
+            cornerFlipped: false,
+          });
+        }
+        return;
       }
+      if (wireDraft) {
+        setWireDraft(null);
+        return;
+      }
+      // Allow panning on empty background in wire mode too
+      dragRef.current = {
+        mode: "pan",
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origPanX: pan.x,
+        origPanY: pan.y,
+      };
       return;
     }
 
-    if (wireDraft) {
-      setWireDraft(null);
-      return;
-    }
-
-    // 2. Check component hit (toggle switch if running, or select + drag)
+    // MODE 2: SELECT MODE (DEFAULT!) — Components ALWAYS win over breadboard holes! Zero accidental wires!
     const compId = hitTestComponent(wx, wy);
     if (compId) {
       const comp = project.components[compId];
       const m = COMPONENT_MANIFESTS[comp.typeId];
+      onSelectWire(null);
       onSelect(compId);
       if (
         snapshot?.running &&
@@ -418,16 +528,28 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       dragRef.current = {
         mode: "comp",
         compId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
         startGridX: wx,
         startGridY: wy,
         origX: comp.views.breadboard.x,
         origY: comp.views.breadboard.y,
+        moved: false,
       };
       return;
     }
 
-    // 3. Background pan
+    // Tap a wire in Select mode to inspect/recolor/delete it
+    const wireId = hitTestWire(wxPx, wyPx);
+    if (wireId) {
+      onSelect(null);
+      onSelectWire(wireId);
+      return;
+    }
+
+    // Empty area tap -> deselect & pan smoothly
     onSelect(null);
+    onSelectWire(null);
     dragRef.current = {
       mode: "pan",
       startClientX: e.clientX,
@@ -476,6 +598,10 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         y: drag.origPanY + (e.clientY - drag.startClientY),
       });
     } else if (drag.mode === "comp") {
+      // 7px deadzone so quick taps to edit component values never nudge it accidentally!
+      const moveDist = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+      if (!drag.moved && moveDist < 7) return;
+      drag.moved = true;
       const nextX = Math.round(drag.origX + (wx - drag.startGridX));
       const nextY = Math.round(drag.origY + (wy - drag.startGridY));
       onMoveComponent(drag.compId, nextX, nextY);
@@ -512,6 +638,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         ref={canvasRef}
         className="vf-canvas"
         id="voltforge-canvas"
+        style={{ cursor: interactionMode === "wire" ? "crosshair" : "default" }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -519,19 +646,37 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         onWheel={handleWheel}
       />
 
-      <div className="vf-hint-pill">
-        {wireDraft
-          ? locale === "ar"
-            ? "انقر على رجل أو ثقب لإكمال السلك • Space لعكس الزاوية • Esc للإلغاء"
-            : "Click a pin or breadboard hole to finish wire • Space flips corner • Esc cancels"
-          : snapshot?.running
-            ? locale === "ar"
-              ? "المحاكاة قيد التشغيل (Rust/WASM MNA) • مرّر الماوس على ثقوب اللوحة لقياس الجهد • انقر على المفاتيح لتغيير حالتها"
-              : "Rust/WASM MNA live • Hover breadboard holes to probe voltage • Click switches to toggle"
-            : locale === "ar"
-              ? "اسحب أي مكون من المكتبة إلى لوحة التجارب • انقر على أي رجل أو ثقب لرسم سلك 90°"
-              : "Drag components from the library onto the breadboard • Click any pin or hole to draw a 90° wire"}
+      {/* Explicit Select vs Wire Mode Switcher (Eliminates Accidental Wires!) */}
+      <div className="vf-mode-switcher" role="group" aria-label="Interaction mode">
+        <button
+          id="btn-mode-select"
+          className={`vf-mode-btn ${interactionMode === "select" ? "active" : ""}`}
+          onClick={() => onChangeMode("select")}
+        >
+          <MousePointer2 size={14} />
+          <span>{locale === "ar" ? "تحديد وتعديل" : "Select"}</span>
+        </button>
+        <button
+          id="btn-mode-wire"
+          className={`vf-mode-btn ${interactionMode === "wire" ? "active wire" : ""}`}
+          onClick={() => onChangeMode("wire")}
+        >
+          <Cable size={14} />
+          <span>{locale === "ar" ? "رسم سلك" : "Wire"}</span>
+        </button>
+        {wireDraft && (
+          <button
+            className="vf-mode-btn"
+            style={{ color: "var(--accent-crimson)" }}
+            onClick={() => setWireDraft(null)}
+          >
+            {locale === "ar" ? "إلغاء" : "Cancel"}
+          </button>
+        )}
       </div>
+
+      {/* Tinkercad-style Quick-Edit Popover Slot */}
+      {overlaySlot}
 
       {showHeatmap && (
         <div className="vf-heatmap-legend">
@@ -595,19 +740,16 @@ function drawWire(
     }
   };
 
-  // Outer insulation outline for depth
   drawPath();
   ctx.strokeStyle = selected ? "#10b981" : "rgba(2, 6, 23, 0.55)";
-  ctx.lineWidth = selected ? 6.5 : 5;
+  ctx.lineWidth = selected ? 7.5 : 5;
   ctx.stroke();
 
-  // Inner colored wire
   drawPath();
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Animated electron/current flow dashes when current > 0.2mA
   if (snapshot?.running && currentA > 0.0002) {
     drawPath();
     ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
@@ -618,7 +760,6 @@ function drawWire(
     ctx.setLineDash([]);
   }
 
-  // Endpoint solder/pin caps
   ctx.fillStyle = strokeColor;
   ctx.beginPath();
   ctx.arc(p1[0], p1[1], 3.2, 0, Math.PI * 2);

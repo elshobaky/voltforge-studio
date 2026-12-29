@@ -40,9 +40,11 @@ import {
   type SimulationSnapshot,
 } from "@circuit-sim/core-schema";
 import { ArduinoIdePanel } from "./components/ArduinoIdePanel";
-import { CanvasWorkspace } from "./components/CanvasWorkspace";
+import { CanvasWorkspace, type InteractionMode } from "./components/CanvasWorkspace";
+import { ComponentThumbnail } from "./components/ComponentThumbnail";
 import { InspectorPanel } from "./components/InspectorPanel";
 import { OscilloscopePanel } from "./components/OscilloscopePanel";
+import { QuickEditCard } from "./components/QuickEditCard";
 import { SchematicPanel } from "./components/SchematicPanel";
 
 const WIRE_COLORS = ["#ef4444", "#22c55e", "#eab308", "#38bdf8", "#f97316", "#1e293b"];
@@ -63,7 +65,11 @@ export const App: React.FC = () => {
   const [historyPast, setHistoryPast] = useState<CircuitProject[]>([]);
   const [historyFuture, setHistoryFuture] = useState<CircuitProject[]>([]);
 
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>("select");
   const [selectedId, setSelectedId] = useState<string | null>("r1");
+  const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+  const [quickCardOpen, setQuickCardOpen] = useState(false);
+
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth > 860 : true
   );
@@ -495,6 +501,24 @@ export const App: React.FC = () => {
       }
     });
     setSelectedId(null);
+    setQuickCardOpen(false);
+  };
+
+  const handleUpdateWire = (wireId: string, patch: Partial<CircuitProject["wires"][string]>) => {
+    commitProject((draft) => {
+      const w = draft.wires[wireId];
+      if (w) {
+        draft.wires[wireId] = { ...w, ...patch };
+      }
+    });
+  };
+
+  const handleDeleteWire = (wireId: string) => {
+    commitProject((draft) => {
+      delete draft.wires[wireId];
+    });
+    setSelectedWireId(null);
+    setQuickCardOpen(false);
   };
 
   const handleToggleControl = (compId: string) => {
@@ -579,6 +603,7 @@ export const App: React.FC = () => {
   );
 
   const selectedComp = selectedId ? project.components[selectedId] ?? null : null;
+  const selectedWire = selectedWireId ? project.wires[selectedWireId] ?? null : null;
 
   return (
     <div className="vf-app">
@@ -778,6 +803,9 @@ export const App: React.FC = () => {
                         onDoubleClick={() => handleDropNewComponent(m.typeId, selectedSub || undefined, 16, 10)}
                         title={m.description[locale]}
                       >
+                        <div className="vf-comp-thumb-wrap">
+                          <ComponentThumbnail typeId={m.typeId} subtypeId={selectedSub || m.defaultSubtypeId} size={46} />
+                        </div>
                         <div className="vf-comp-card-head">
                           <span className="vf-comp-name">{m.labels[locale]}</span>
                           <span className="vf-comp-prefix">{m.designatorPrefix}</span>
@@ -816,7 +844,11 @@ export const App: React.FC = () => {
                 netlist={netlist}
                 snapshot={snapshot}
                 selectedId={selectedId}
-                onSelect={(id) => setSelectedId(id)}
+                onSelect={(id) => {
+                  setSelectedWireId(null);
+                  setSelectedId(id);
+                  setQuickCardOpen(true);
+                }}
                 locale={locale}
               />
             )}
@@ -827,7 +859,27 @@ export const App: React.FC = () => {
                 netlist={netlist}
                 snapshot={snapshot}
                 selectedId={selectedId}
-                onSelect={setSelectedId}
+                selectedWireId={selectedWireId}
+                interactionMode={interactionMode}
+                onChangeMode={setInteractionMode}
+                onSelect={(id) => {
+                  setSelectedId(id);
+                  if (id) {
+                    setSelectedWireId(null);
+                    setQuickCardOpen(true);
+                  } else if (!selectedWireId) {
+                    setQuickCardOpen(false);
+                  }
+                }}
+                onSelectWire={(wid) => {
+                  setSelectedWireId(wid);
+                  if (wid) {
+                    setSelectedId(null);
+                    setQuickCardOpen(true);
+                  } else if (!selectedId) {
+                    setQuickCardOpen(false);
+                  }
+                }}
                 onMoveComponent={handleMoveComponent}
                 onAddWire={handleAddWire}
                 onDropNewComponent={handleDropNewComponent}
@@ -838,6 +890,23 @@ export const App: React.FC = () => {
                 wireRouting={wireRouting}
                 darkTheme={darkTheme}
                 locale={locale}
+                overlaySlot={
+                  quickCardOpen && (selectedComp || selectedWire) ? (
+                    <QuickEditCard
+                      component={selectedComp}
+                      wire={selectedWire}
+                      telemetry={selectedComp ? snapshot?.components[selectedComp.id] : undefined}
+                      onUpdateParam={handleUpdateParam}
+                      onUpdateSubtype={handleUpdateSubtype}
+                      onRotate={handleRotateComponent}
+                      onDeleteComponent={handleDeleteComponent}
+                      onUpdateWire={handleUpdateWire}
+                      onDeleteWire={handleDeleteWire}
+                      onClose={() => setQuickCardOpen(false)}
+                      locale={locale}
+                    />
+                  ) : null
+                }
               />
             )}
           </div>
@@ -1128,9 +1197,14 @@ export const App: React.FC = () => {
                                 className="vf-comp-card"
                                 onClick={() => {
                                   handleDropNewComponent(m.typeId, selectedSub || undefined, 16, 10);
+                                  setInteractionMode("select");
+                                  setQuickCardOpen(true);
                                   setMobileSheet("none");
                                 }}
                               >
+                                <div className="vf-comp-thumb-wrap">
+                                  <ComponentThumbnail typeId={m.typeId} subtypeId={selectedSub || m.defaultSubtypeId} size={46} />
+                                </div>
                                 <div className="vf-comp-card-head">
                                   <span className="vf-comp-name">{m.labels[locale]}</span>
                                   <span className="vf-comp-prefix">{m.designatorPrefix}</span>
