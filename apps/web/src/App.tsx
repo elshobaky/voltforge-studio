@@ -12,12 +12,14 @@ import {
   Play,
   Plus,
   Redo2,
+  SlidersHorizontal,
   Square,
   StepForward,
   Sun,
   Undo2,
   Volume2,
   VolumeX,
+  Wrench,
 } from "lucide-react";
 import {
   CATEGORY_LABELS,
@@ -50,6 +52,11 @@ function cloneProject(p: CircuitProject): CircuitProject {
 }
 
 export const App: React.FC = () => {
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 860 : false
+  );
+  const [mobileSheet, setMobileSheet] = useState<"none" | "library" | "inspector" | "lab" | "tools">("none");
+
   const [locale, setLocale] = useState<Locale>("ar");
   const [darkTheme, setDarkTheme] = useState(true);
   const [project, setProject] = useState<CircuitProject>(() => cloneProject(PRESET_CIRCUITS[0]));
@@ -57,15 +64,21 @@ export const App: React.FC = () => {
   const [historyFuture, setHistoryFuture] = useState<CircuitProject[]>([]);
 
   const [selectedId, setSelectedId] = useState<string | null>("r1");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [showSchematic, setShowSchematic] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth > 860 : true
+  );
+  const [showSchematic, setShowSchematic] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth > 860 : true
+  );
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showValues, setShowValues] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [wireColor, setWireColor] = useState("#22c55e");
   const [wireRouting, setWireRouting] = useState<"orthogonal_90" | "curved">("orthogonal_90");
 
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth > 860 : true
+  );
   const [drawerTab, setDrawerTab] = useState<"scope" | "arduino" | "spice" | "bom">("scope");
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -79,6 +92,20 @@ export const App: React.FC = () => {
   const workerRef = useRef<Worker | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const oscNodeRef = useRef<OscillatorNode | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 860px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (e.matches) {
+        setShowSchematic(false);
+        setMobileSheet("none");
+      }
+    };
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // Sync HTML dir/lang and theme
   useEffect(() => {
@@ -260,7 +287,12 @@ export const App: React.FC = () => {
     const hasArduino = Object.values(copy.components).some(
       (c) => COMPONENT_MANIFESTS[c.typeId]?.simulationKind === "arduino_uno"
     );
-    setDrawerOpen(true);
+    if (!isMobile) {
+      setDrawerOpen(true);
+    } else {
+      setShowSchematic(false);
+      setMobileSheet("none");
+    }
     setDrawerTab(hasArduino ? "arduino" : "scope");
     setPresetsOpen(false);
   };
@@ -564,24 +596,24 @@ export const App: React.FC = () => {
           </div>
 
           <div className="vf-pill-bar">
-            <button className="vf-btn" onClick={handleNewEmptyBoard} title={locale === "ar" ? "دائرة جديدة" : "New Empty Board"}>
+            <button className="vf-btn vf-desktop-only" onClick={handleNewEmptyBoard} title={locale === "ar" ? "دائرة جديدة" : "New Empty Board"}>
               <Plus size={14} />
             </button>
             <button className="vf-btn" onClick={() => setPresetsOpen(true)} title={project.meta.title[locale]}>
               <FolderOpen size={14} />
               <span className="vf-preset-title-text">{project.meta.title[locale]}</span>
             </button>
-            <button className="vf-btn" onClick={handleDownloadJson} title="Export JSON">
+            <button className="vf-btn vf-desktop-only" onClick={handleDownloadJson} title="Export JSON">
               <Download size={14} />
             </button>
-            <label className="vf-btn" style={{ cursor: "pointer" }} title="Import JSON">
+            <label className="vf-btn vf-desktop-only" style={{ cursor: "pointer" }} title="Import JSON">
               <input type="file" accept=".json" style={{ display: "none" }} onChange={handleOpenJson} />
               <span style={{ fontSize: 11 }}>{locale === "ar" ? "فتح" : "Open"}</span>
             </label>
           </div>
         </div>
 
-        <div className="vf-header-group">
+        <div className="vf-header-group vf-desktop-only">
           <div className="vf-pill-bar">
             <button className="vf-btn" onClick={handleUndo} disabled={historyPast.length === 0} title="Undo (Ctrl+Z)">
               <Undo2 size={14} />
@@ -636,7 +668,7 @@ export const App: React.FC = () => {
         </div>
 
         <div className="vf-header-group">
-          <button className="vf-btn" onClick={() => setDarkTheme((d) => !d)} title="Toggle Theme">
+          <button className="vf-btn vf-desktop-only" onClick={() => setDarkTheme((d) => !d)} title="Toggle Theme">
             {darkTheme ? <Sun size={15} /> : <Moon size={15} />}
           </button>
           <button
@@ -649,6 +681,7 @@ export const App: React.FC = () => {
           {snapshot?.running ? (
             <div className="vf-header-group">
               <span
+                className="vf-desktop-only"
                 style={{
                   fontFamily: "var(--font-mono)",
                   fontSize: 11.5,
@@ -659,7 +692,7 @@ export const App: React.FC = () => {
                 t={(snapshot.simTimeSec * 1000).toFixed(1)}ms
               </span>
               <select
-                className="vf-select"
+                className="vf-select vf-desktop-only"
                 value={project.simulationConfig.timeScale}
                 onChange={(e) => {
                   const ts = Number(e.target.value);
@@ -675,7 +708,7 @@ export const App: React.FC = () => {
                 <option value={0.01}>×0.01</option>
                 <option value={0.002}>×0.002</option>
               </select>
-              <button className="vf-btn vf-btn-outline" onClick={handlePause} title="Pause">
+              <button className="vf-btn vf-btn-outline vf-desktop-only" onClick={handlePause} title="Pause">
                 <Pause size={15} />
               </button>
               <button className="vf-btn vf-btn-danger" id="btn-stop-sim" onClick={handleStop}>
@@ -685,12 +718,12 @@ export const App: React.FC = () => {
             </div>
           ) : (
             <div className="vf-header-group">
-              <button className="vf-btn vf-btn-outline" onClick={handleStepOnce} title="Single Step">
+              <button className="vf-btn vf-btn-outline vf-desktop-only" onClick={handleStepOnce} title="Single Step">
                 <StepForward size={15} />
               </button>
               <button className="vf-btn vf-btn-primary" id="btn-start-sim" onClick={handleStart} disabled={!wasmReady}>
                 <Play size={14} />
-                <span>{locale === "ar" ? "تشغيل المحاكاة" : "Start Simulation"}</span>
+                <span>{isMobile ? (locale === "ar" ? "تشغيل" : "Run") : (locale === "ar" ? "تشغيل المحاكاة" : "Start Simulation")}</span>
               </button>
             </div>
           )}
@@ -699,7 +732,7 @@ export const App: React.FC = () => {
 
       {/* Main Docked 3-Column Lab Workspace */}
       <main className="vf-main">
-        {/* Left Component Library Sidebar */}
+        {/* Left Component Library Sidebar (Desktop) */}
         <aside className={`vf-sidebar ${sidebarOpen ? "" : "collapsed"}`} aria-label="Component Library">
           <div className="vf-sidebar-top">
             <button className="vf-presets-btn" id="btn-open-presets" onClick={() => setPresetsOpen(true)}>
@@ -788,26 +821,28 @@ export const App: React.FC = () => {
               />
             )}
 
-            <CanvasWorkspace
-              project={project}
-              netlist={netlist}
-              snapshot={snapshot}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onMoveComponent={handleMoveComponent}
-              onAddWire={handleAddWire}
-              onDropNewComponent={handleDropNewComponent}
-              onToggleControl={handleToggleControl}
-              showValues={showValues}
-              showHeatmap={showHeatmap}
-              wireColor={wireColor}
-              wireRouting={wireRouting}
-              darkTheme={darkTheme}
-              locale={locale}
-            />
+            {(!isMobile || !showSchematic) && (
+              <CanvasWorkspace
+                project={project}
+                netlist={netlist}
+                snapshot={snapshot}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onMoveComponent={handleMoveComponent}
+                onAddWire={handleAddWire}
+                onDropNewComponent={handleDropNewComponent}
+                onToggleControl={handleToggleControl}
+                showValues={showValues}
+                showHeatmap={showHeatmap}
+                wireColor={wireColor}
+                wireRouting={wireRouting}
+                darkTheme={darkTheme}
+                locale={locale}
+              />
+            )}
           </div>
 
-          {/* Bottom Lab Drawer */}
+          {/* Bottom Lab Drawer (Desktop) */}
           <div className="vf-bottom-drawer" style={{ height: drawerOpen ? 256 : 38 }}>
             <div className="vf-drawer-tabs">
               <div className="vf-tab-list">
@@ -896,7 +931,7 @@ export const App: React.FC = () => {
                       locale={locale}
                     />
                   ) : (
-                    <div style={{ padding: 20, color: "var(--text-secondary)", fontSize: 13, display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ padding: 20, color: "var(--text-secondary)", fontSize: 13, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                       <span>
                         {locale === "ar"
                           ? "لا توجد لوحة Arduino Uno في الدائرة الحالية."
@@ -962,7 +997,7 @@ export const App: React.FC = () => {
           </div>
         </section>
 
-        {/* Docked Right Inspector Sidebar */}
+        {/* Docked Right Inspector Sidebar (Desktop) */}
         <InspectorPanel
           project={project}
           selectedComponent={selectedComp}
@@ -977,6 +1012,367 @@ export const App: React.FC = () => {
           locale={locale}
         />
       </main>
+
+      {/* Mobile Native Bottom Action Dock (<= 860px) */}
+      <nav className="vf-mobile-dock" aria-label="Mobile Navigation">
+        <button
+          id="mob-dock-library"
+          className={`vf-dock-btn ${mobileSheet === "library" ? "active" : ""}`}
+          onClick={() => setMobileSheet((s) => (s === "library" ? "none" : "library"))}
+        >
+          <Plus size={18} />
+          <span>{locale === "ar" ? "المكتبة" : "Parts"}</span>
+        </button>
+
+        <button
+          id="mob-dock-schematic"
+          className={`vf-dock-btn ${showSchematic ? "active" : ""}`}
+          onClick={() => {
+            setMobileSheet("none");
+            setShowSchematic((v) => !v);
+          }}
+        >
+          <Layers size={18} />
+          <span>{locale === "ar" ? "المخطط" : "Schematic"}</span>
+        </button>
+
+        <button
+          id="mob-dock-inspector"
+          className={`vf-dock-btn ${mobileSheet === "inspector" ? "active" : ""}`}
+          onClick={() => setMobileSheet((s) => (s === "inspector" ? "none" : "inspector"))}
+        >
+          <SlidersHorizontal size={18} />
+          <span>{locale === "ar" ? "الخصائص" : "Inspect"}</span>
+          {(snapshot?.warnings?.length ?? 0) > 0 ? (
+            <span className="vf-dock-badge danger" />
+          ) : selectedComp ? (
+            <span className="vf-dock-badge" />
+          ) : null}
+        </button>
+
+        <button
+          id="mob-dock-lab"
+          className={`vf-dock-btn ${mobileSheet === "lab" ? "active" : ""}`}
+          onClick={() => setMobileSheet((s) => (s === "lab" ? "none" : "lab"))}
+        >
+          <Activity size={18} />
+          <span>{locale === "ar" ? "المختبر" : "Lab"}</span>
+        </button>
+
+        <button
+          id="mob-dock-tools"
+          className={`vf-dock-btn ${mobileSheet === "tools" ? "active" : ""}`}
+          onClick={() => setMobileSheet((s) => (s === "tools" ? "none" : "tools"))}
+        >
+          <Wrench size={18} />
+          <span>{locale === "ar" ? "أدوات" : "Tools"}</span>
+        </button>
+      </nav>
+
+      {/* Mobile Bottom Sheet Overlay */}
+      {isMobile && mobileSheet !== "none" && (
+        <div className="vf-sheet-backdrop" onClick={() => setMobileSheet("none")}>
+          <div className="vf-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="vf-sheet-handle" />
+            <div className="vf-pane-header">
+              <span>
+                {mobileSheet === "library"
+                  ? locale === "ar" ? "مكتبة المكونات (اضغط للإضافة)" : "Component Library (Tap to Add)"
+                  : mobileSheet === "inspector"
+                    ? locale === "ar" ? "الخصائص والقياسات الحية" : "Inspector & Live Telemetry"
+                    : mobileSheet === "lab"
+                      ? locale === "ar" ? "مختبر القياس والأردوينو" : "Lab Instruments & Arduino"
+                      : locale === "ar" ? "أدوات التوصيل والإعدادات" : "Wiring & Lab Tools"}
+              </span>
+              <button className="vf-btn" onClick={() => setMobileSheet("none")}>✕</button>
+            </div>
+
+            <div className="vf-sheet-body">
+              {mobileSheet === "library" && (
+                <>
+                  <div className="vf-sidebar-top">
+                    <button
+                      className="vf-presets-btn"
+                      onClick={() => {
+                        setMobileSheet("none");
+                        setPresetsOpen(true);
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                          {locale === "ar" ? "الدوائر الجاهزة والمشاريع" : "Ready Circuits & Labs"}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          {locale === "ar" ? `${PRESET_CIRCUITS.length} مختبرات تفاعلية` : `${PRESET_CIRCUITS.length} interactive labs`}
+                        </div>
+                      </div>
+                      <FolderOpen size={16} color="var(--accent-emerald)" />
+                    </button>
+                    <input
+                      className="vf-search-input"
+                      placeholder={locale === "ar" ? "ابحث في المكونات..." : "Search components..."}
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                  <div className="vf-library-scroll">
+                    {groupedLibrary.map(([cat, items]) => (
+                      <div key={cat}>
+                        <div className="vf-cat-title">{CATEGORY_LABELS[cat][locale]}</div>
+                        <div className="vf-comp-grid">
+                          {items.map((m) => {
+                            const selectedSub = cardSubtypes[m.typeId] ?? m.defaultSubtypeId ?? "";
+                            return (
+                              <div
+                                key={m.typeId}
+                                className="vf-comp-card"
+                                onClick={() => {
+                                  handleDropNewComponent(m.typeId, selectedSub || undefined, 16, 10);
+                                  setMobileSheet("none");
+                                }}
+                              >
+                                <div className="vf-comp-card-head">
+                                  <span className="vf-comp-name">{m.labels[locale]}</span>
+                                  <span className="vf-comp-prefix">{m.designatorPrefix}</span>
+                                </div>
+                                {m.subtypes && m.subtypes.length > 0 && (
+                                  <select
+                                    className="vf-subtype-select"
+                                    value={selectedSub}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) =>
+                                      setCardSubtypes((prev) => ({ ...prev, [m.typeId]: e.target.value }))
+                                    }
+                                  >
+                                    {m.subtypes.map((st) => (
+                                      <option key={st.id} value={st.id}>
+                                        {st.label[locale]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {mobileSheet === "inspector" && (
+                <InspectorPanel
+                  project={project}
+                  selectedComponent={selectedComp}
+                  telemetry={selectedComp ? snapshot?.components[selectedComp.id] : undefined}
+                  snapshot={snapshot}
+                  onUpdateParam={handleUpdateParam}
+                  onUpdateSubtype={handleUpdateSubtype}
+                  onRotate={handleRotateComponent}
+                  onDuplicate={handleDuplicateComponent}
+                  onDelete={(id) => {
+                    handleDeleteComponent(id);
+                    setMobileSheet("none");
+                  }}
+                  onAutoFixBurned={handleAutoFixBurned}
+                  locale={locale}
+                />
+              )}
+
+              {mobileSheet === "lab" && (
+                <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+                  <div className="vf-drawer-tabs" style={{ overflowX: "auto" }}>
+                    <div className="vf-tab-list">
+                      <button className={`vf-tab-btn ${drawerTab === "scope" ? "active" : ""}`} onClick={() => setDrawerTab("scope")}>
+                        <Activity size={13} />
+                        <span>{locale === "ar" ? "أوسيلوسكوب و Bode" : "Scope & Bode"}</span>
+                      </button>
+                      <button className={`vf-tab-btn ${drawerTab === "arduino" ? "active" : ""}`} onClick={() => setDrawerTab("arduino")}>
+                        <Cpu size={13} />
+                        <span>Arduino</span>
+                      </button>
+                      <button className={`vf-tab-btn ${drawerTab === "spice" ? "active" : ""}`} onClick={() => setDrawerTab("spice")}>
+                        <span>SPICE</span>
+                      </button>
+                      <button className={`vf-tab-btn ${drawerTab === "bom" ? "active" : ""}`} onClick={() => setDrawerTab("bom")}>
+                        <span>BOM</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {drawerTab === "scope" && (
+                    <OscilloscopePanel
+                      snapshot={snapshot}
+                      bodePoints={bodePoints}
+                      onRunBode={(fStart, fStop) =>
+                        workerRef.current?.postMessage({ type: "COMPUTE_BODE", fStart, fStop, points: 72 })
+                      }
+                      locale={locale}
+                    />
+                  )}
+                  {drawerTab === "arduino" && (
+                    arduinoComp ? (
+                      <ArduinoIdePanel
+                        componentId={arduinoComp.id}
+                        sourceCode={project.firmwareFiles[arduinoComp.id]?.sourceCode ?? ""}
+                        onChangeCode={(code) =>
+                          setProject((prev) => ({
+                            ...prev,
+                            firmwareFiles: {
+                              ...prev.firmwareFiles,
+                              [arduinoComp.id]: {
+                                ...(prev.firmwareFiles[arduinoComp.id] ?? {
+                                  componentId: arduinoComp.id,
+                                  board: "arduino:avr:uno",
+                                }),
+                                sourceCode: code,
+                              },
+                            },
+                          }))
+                        }
+                        onUploadFirmware={(cid, opts) => {
+                          setSerialLines([]);
+                          workerRef.current?.postMessage({ type: "LOAD_FIRMWARE", componentId: cid, ...opts });
+                          if (!snapshot?.running) handleStart();
+                        }}
+                        serialLines={serialLines}
+                        onClearSerial={() => setSerialLines([])}
+                        mcuPins={snapshot?.mcuPins?.[arduinoComp.id]}
+                        locale={locale}
+                      />
+                    ) : (
+                      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                        <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                          {locale === "ar" ? "لا توجد لوحة Arduino Uno في الدائرة الحالية." : "No Arduino Uno in current circuit."}
+                        </span>
+                        <button
+                          className="vf-btn vf-btn-primary"
+                          onClick={() => handleLoadPreset(PRESET_CIRCUITS[4])}
+                        >
+                          {locale === "ar" ? "تحميل مختبر Arduino (avr8js)" : "Load Arduino avr8js Lab"}
+                        </button>
+                      </div>
+                    )
+                  )}
+                  {drawerTab === "spice" && (
+                    <pre style={{ padding: 12, margin: 0, background: "#070c15", color: "#38bdf8", fontFamily: "var(--font-mono)", fontSize: 11, direction: "ltr", textAlign: "left", overflowX: "auto" }}>
+                      {spiceText}
+                    </pre>
+                  )}
+                  {drawerTab === "bom" && (
+                    <div style={{ padding: 12, overflowX: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                        <thead>
+                          <tr style={{ borderBottom: "1px solid var(--border-strong)", color: "var(--text-muted)" }}>
+                            <th style={{ padding: "6px", textAlign: "start" }}>{locale === "ar" ? "المكون" : "Part"}</th>
+                            <th style={{ padding: "6px", textAlign: "start" }}>{locale === "ar" ? "المواصفات" : "Spec"}</th>
+                            <th style={{ padding: "6px", textAlign: "start" }}>{locale === "ar" ? "العدد" : "Qty"}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bomItems.map((item) => (
+                            <tr key={`${item.typeId}-${item.spec}`} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                              <td style={{ padding: "6px", fontWeight: 600 }}>{item.name[locale]}</td>
+                              <td style={{ padding: "6px", fontFamily: "var(--font-mono)" }}>{item.spec}</td>
+                              <td style={{ padding: "6px", fontFamily: "var(--font-mono)", fontWeight: 700 }}>{item.quantity}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mobileSheet === "tools" && (
+                <div className="vf-tools-grid">
+                  <div>
+                    <div className="vf-cat-title">{locale === "ar" ? "التحرير والملفات" : "Edit & Files"}</div>
+                    <div className="vf-tools-row">
+                      <button className="vf-btn vf-btn-outline" onClick={handleUndo} disabled={historyPast.length === 0}>
+                        <Undo2 size={14} /> {locale === "ar" ? "تراجع" : "Undo"}
+                      </button>
+                      <button className="vf-btn vf-btn-outline" onClick={handleRedo} disabled={historyFuture.length === 0}>
+                        <Redo2 size={14} /> {locale === "ar" ? "إعادة" : "Redo"}
+                      </button>
+                      <button className="vf-btn vf-btn-outline" onClick={() => { handleNewEmptyBoard(); setMobileSheet("none"); }}>
+                        <Plus size={14} /> {locale === "ar" ? "دائرة جديدة" : "New"}
+                      </button>
+                      <button className="vf-btn vf-btn-outline" onClick={handleDownloadJson}>
+                        <Download size={14} /> JSON
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="vf-cat-title">{locale === "ar" ? "لون ونمط السلك" : "Wire Color & Style"}</div>
+                    <div className="vf-tools-row">
+                      {WIRE_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => setWireColor(c)}
+                          style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: "50%",
+                            border: wireColor === c ? "2.5px solid #ffffff" : "1px solid rgba(255,255,255,0.2)",
+                            background: c,
+                            cursor: "pointer",
+                          }}
+                        />
+                      ))}
+                      <button
+                        className="vf-btn vf-btn-outline"
+                        onClick={() => setWireRouting((r) => (r === "orthogonal_90" ? "curved" : "orthogonal_90"))}
+                      >
+                        {wireRouting === "orthogonal_90" ? "90°" : "Curved"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="vf-cat-title">{locale === "ar" ? "خيارات العرض والمحاكاة" : "Display & Simulation"}</div>
+                    <div className="vf-tools-row">
+                      <button className={`vf-btn vf-btn-outline ${showHeatmap ? "active" : ""}`} onClick={() => setShowHeatmap((v) => !v)}>
+                        <Flame size={14} /> {locale === "ar" ? "خريطة الجهد" : "Voltage"}
+                      </button>
+                      <button className={`vf-btn vf-btn-outline ${showValues ? "active" : ""}`} onClick={() => setShowValues((v) => !v)}>
+                        {locale === "ar" ? "إظهار القيم" : "Values"}
+                      </button>
+                      <button className="vf-btn vf-btn-outline" onClick={() => setDarkTheme((d) => !d)}>
+                        {darkTheme ? <Sun size={14} /> : <Moon size={14} />}
+                        {darkTheme ? (locale === "ar" ? "نهاري" : "Light") : (locale === "ar" ? "ليلي" : "Dark")}
+                      </button>
+                      <button className="vf-btn vf-btn-outline" onClick={() => setSoundEnabled((v) => !v)}>
+                        {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                        {locale === "ar" ? "الصوت" : "Sound"}
+                      </button>
+                      <select
+                        className="vf-select"
+                        value={project.simulationConfig.timeScale}
+                        onChange={(e) => {
+                          const ts = Number(e.target.value);
+                          setProject((p) => ({
+                            ...p,
+                            simulationConfig: { ...p.simulationConfig, timeScale: ts },
+                          }));
+                          workerRef.current?.postMessage({ type: "SET_TIME_SCALE", timeScale: ts });
+                        }}
+                      >
+                        <option value={1}>×1</option>
+                        <option value={0.1}>×0.1</option>
+                        <option value={0.01}>×0.01</option>
+                        <option value={0.002}>×0.002</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preset Circuits Modal */}
       {presetsOpen && (
@@ -993,7 +1389,7 @@ export const App: React.FC = () => {
                   className="vf-preset-card"
                   onClick={() => handleLoadPreset(preset)}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 13.5 }}>{preset.meta.title[locale]}</strong>
                     <div style={{ display: "flex", gap: 5 }}>
                       {preset.meta.tags.map((t) => (
